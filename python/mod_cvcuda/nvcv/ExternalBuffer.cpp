@@ -181,9 +181,9 @@ static void ParseCAIStreamField(const py::dict &iface, cudaStream_t &outHandle, 
 //                          --> outConsumerStream = handle, outNeedSync = true
 //
 // See https://dmlc.github.io/dlpack/latest/python_spec.html.  Note that
-// None/0/-1 all map to "no sync" on CUDA, and None/-1 on ROCm — the
-// consumer is asserting they'll handle synchronization themselves (or the
-// data is already retired).
+// None/0/-1 all map to "no sync" — the consumer is asserting they'll
+// handle synchronization themselves (or the data is already retired).
+// On ROCm only None/-1 do; 0 names the legacy default stream there.
 static void ParseDLPackStreamArg(py::handle streamArg, cudaStream_t &outConsumerStream, bool &outNeedSync)
 {
     outConsumerStream = nullptr;
