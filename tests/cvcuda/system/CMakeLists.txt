@@ -108,24 +108,16 @@ set(CVCUDA_TEST_SOURCES_CPP20
     TestOpSIFT.cpp
 )
 
-# The OSD, bounding box, and box blur operators are not built for ROCm, so their
-# tests and the smoke tests that exercise them are left out of that build.
-if(USE_HIP)
-    list(FILTER CVCUDA_TEST_SOURCES EXCLUDE REGEX "TestOpOSD|TestOsdMemory|TestOpBndBox|TestOpBoxBlur")
-endif()
+# Build smoke tests unconditionally - they work on all compilers
+add_executable(cvcuda_test_system_smoke ${CVCUDA_SMOKE_TEST_SOURCES})
 
-if(NOT USE_HIP)
-    # Build smoke tests unconditionally - they work on all compilers
-    add_executable(cvcuda_test_system_smoke ${CVCUDA_SMOKE_TEST_SOURCES})
+target_link_libraries(cvcuda_test_system_smoke
+    PUBLIC
+        cvcuda
+        nvcv_test_common_system
+)
 
-    target_link_libraries(cvcuda_test_system_smoke
-        PUBLIC
-            cvcuda
-            nvcv_test_common_system
-    )
-
-    nvcv_add_test(cvcuda_test_system_smoke cvcuda cpp)
-endif()
+nvcv_add_test(cvcuda_test_system_smoke cvcuda cpp)
 
 # Include C++20-requiring tests only if compiler supports them
 if(NOT (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 11.0))
