@@ -25,6 +25,21 @@ def as_cupy_stream(handle):
     return cupy.cuda.ExternalStream(int(handle))
 
 
+def spin_kernel_source(source):
+    """Adapt a kernel that busy-waits on clock64() to the current GPU.
+
+    On ROCm, clock64() is a 20-bit shader cycle counter on some GPUs (RDNA3)
+    that wraps in well under a millisecond, so the spin ends almost at once.
+    Spin there on wall_clock64(), a 64-bit counter at a constant 100 MHz,
+    scaled to a 2 GHz clock so the cycle counts keep their duration.
+    """
+    import cupy
+
+    if not cupy.cuda.runtime.is_hip:
+        return source
+    return source.replace("clock64()", "(wall_clock64() * 20ULL)")
+
+
 def subprocess_timeout_scale() -> float:
     configured = os.environ.get("CVCUDA_TEST_TIMEOUT_SCALE")
     if configured is not None:
