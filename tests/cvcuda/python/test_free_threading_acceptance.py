@@ -4053,11 +4053,13 @@ def test_dlpack_export_selects_the_buffer_device_across_gpus():
         import cupy as cp
         import cvcuda
 
+        gpu_device = (10 if cp.cuda.runtime.is_hip else 2, 1)
+
         with cp.cuda.Device(1):
             cvcuda.clear_cache()
             image = cvcuda.Image((8, 8), cvcuda.Format.RGB8)
             image_buffer = image.cuda()
-            assert image_buffer.__dlpack_device__() == (2, 1), (
+            assert image_buffer.__dlpack_device__() == gpu_device, (
                 "Image DLPack export reported the wrong owning CUDA device"
             )
 
@@ -4066,7 +4068,7 @@ def test_dlpack_export_selects_the_buffer_device_across_gpus():
             consumer = cp.cuda.Stream(non_blocking=True)
             tensor.submitStreamSync(writer)
             tensor_buffer = tensor.cuda()
-            assert tensor_buffer.__dlpack_device__() == (2, 1)
+            assert tensor_buffer.__dlpack_device__() == gpu_device
 
         capsule = None
         try:
