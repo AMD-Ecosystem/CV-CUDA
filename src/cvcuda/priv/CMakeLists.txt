@@ -109,6 +109,12 @@ else()
     list(APPEND CV_CUDA_PRIV_FILES ${CV_CUDA_PRIV_OP_FILES})
 endif()
 
+# The on-screen display drawing path (OSD, bounding box, box blur) is not built
+# for ROCm yet; the rest of the operators are.
+if(USE_HIP)
+    list(FILTER CV_CUDA_PRIV_FILES EXCLUDE REGEX "OpOSD|OpBndBox|OpBoxBlur")
+endif()
+
 cvcuda_add_targeted_cuda_architectures_to_sources(
     ARCHITECTURES 86 89
     SOURCES
