@@ -30,14 +30,20 @@ def spin_kernel_source(source):
 
     On ROCm, clock64() is a 20-bit shader cycle counter on some GPUs (RDNA3)
     that wraps in well under a millisecond, so the spin ends almost at once.
-    Spin there on wall_clock64(), a 64-bit counter at a constant 100 MHz,
+    Spin there on wall_clock64(), a 64-bit counter at a constant rate that
+    differs between GPUs (25 MHz on MI200, 100 MHz on MI300 and RDNA3),
     scaled to a 2 GHz clock so the cycle counts keep their duration.
     """
     import cupy
 
     if not cupy.cuda.runtime.is_hip:
         return source
-    return source.replace("clock64()", "(wall_clock64() * 20ULL)")
+    hip_device_attribute_wall_clock_rate = 10017
+    rate_khz = cupy.cuda.runtime.deviceGetAttribute(
+        hip_device_attribute_wall_clock_rate, cupy.cuda.Device().id
+    )
+    scale = max(1, 2_000_000 // rate_khz)
+    return source.replace("clock64()", f"(wall_clock64() * {scale}ULL)")
 
 
 def subprocess_timeout_scale() -> float:
