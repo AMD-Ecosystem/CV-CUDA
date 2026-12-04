@@ -631,7 +631,7 @@ def test_rebound_image_layout_export_tracks_current_device():
             image = cvcuda.as_image(second)
             assert image.id == wrapper_id
             exported = image.cuda("HWC")
-            assert exported.__dlpack_device__() == (2, 1)
+            assert exported.__dlpack_device__() == (10 if cupy.cuda.runtime.is_hip else 2, 1)
         print("PASS", flush=True)
         """
     )
