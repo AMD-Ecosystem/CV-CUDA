@@ -169,6 +169,8 @@ static void ParseCAIStreamField(const py::dict &iface, cudaStream_t &outHandle, 
 //   None / 0 / -1        : no synchronization requested; producer should
 //                          not insert a cross-stream wait
 //                          --> outConsumerStream = 0, outNeedSync = false
+//                          (on ROCm, 0 is the legacy default stream, as 1
+//                          is below)
 //   1                    : legacy default stream
 //                          --> outConsumerStream = cudaStreamLegacy,
 //                              outNeedSync = true
@@ -179,8 +181,9 @@ static void ParseCAIStreamField(const py::dict &iface, cudaStream_t &outHandle, 
 //                          --> outConsumerStream = handle, outNeedSync = true
 //
 // See https://dmlc.github.io/dlpack/latest/python_spec.html.  Note that
-// None/0/-1 all map to "no sync" — the consumer is asserting they'll
-// handle synchronization themselves (or the data is already retired).
+// None/0/-1 all map to "no sync" on CUDA, and None/-1 on ROCm — the
+// consumer is asserting they'll handle synchronization themselves (or the
+// data is already retired).
 static void ParseDLPackStreamArg(py::handle streamArg, cudaStream_t &outConsumerStream, bool &outNeedSync)
 {
     outConsumerStream = nullptr;
@@ -927,8 +930,9 @@ bool ExternalBuffer::loadDLPack(const py::object &object)
     loadDLPackCapsule(cap);
 
     // DLPack does not thread a producer-stream field through the capsule the
-    // way CAI does. We asked for stream=1, so seed that as the producer stream
-    // for the first cvcuda op that consumes the buffer.
+    // way CAI does. We asked for the legacy default stream (stream=1 on CUDA,
+    // stream=0 on ROCm), so seed that as the producer stream for the first
+    // cvcuda op that consumes the buffer.
     if (m_dlTensor->data != nullptr)
     {
         m_producerStream   = reinterpret_cast<cudaStream_t>(1);
