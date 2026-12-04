@@ -221,7 +221,7 @@ def _run_free_threaded(
     if probe:
         test_script = _PROBE_SETUP + test_script
     test_script = (
-        "from cvcuda_test_utils import as_cupy_stream\n"
+        "from cvcuda_test_utils import as_cupy_stream, spin_kernel_source\n"
         f"_cvcuda_test_timeout_scale = {test_util.subprocess_timeout_scale()!r}\n"
         "def _cvcuda_test_seconds(value):\n"
         "    return value * _cvcuda_test_timeout_scale\n"
@@ -610,13 +610,13 @@ def test_same_handle_reader_aliases_remain_tracked_until_each_submission_retires
         import cupy as cp
 
         delay_kernel = cp.RawKernel(
-            (
+            spin_kernel_source((
                 'extern "C" __global__ void cvcuda_test_reader_alias_delay('
                 "unsigned long long cycles) {"
                 "unsigned long long start = clock64();"
                 "while (clock64() - start < cycles) {}"
                 "}"
-            ),
+            )),
             "cvcuda_test_reader_alias_delay",
         )
 
@@ -2430,14 +2430,14 @@ def test_writable_exports_join_pending_reader_streams():
         import cvcuda
 
         gate_kernel = cp.RawKernel(
-            (
+            spin_kernel_source((
                 'extern "C" __global__ void cvcuda_test_export_reader_gate('
                 "unsigned int *release, unsigned long long timeout_cycles) {"
                 "unsigned long long start = clock64();"
                 "while (atomicAdd(release, 0U) == 0U"
                 " && clock64() - start < timeout_cycles) {}"
                 "}"
-            ),
+            )),
             "cvcuda_test_export_reader_gate",
         )
         set_gate_kernel = cp.RawKernel(
@@ -3840,14 +3840,14 @@ def test_default_stream_readers_remain_device_specific_across_threads():
         import cvcuda
 
         gate_kernel = cp.RawKernel(
-            (
+            spin_kernel_source((
                 'extern "C" __global__ void cvcuda_test_device_reader_gate('
                 "unsigned int *release, unsigned long long timeout_cycles) {"
                 "unsigned long long start = clock64();"
                 "while (atomicAdd(release, 0U) == 0U"
                 " && clock64() - start < timeout_cycles) {}"
                 "}"
-            ),
+            )),
             "cvcuda_test_device_reader_gate",
         )
         set_gate_kernel = cp.RawKernel(
