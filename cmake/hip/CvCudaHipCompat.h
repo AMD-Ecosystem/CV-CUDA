@@ -74,6 +74,8 @@
 #define cudaErrorTextureFetchFailed hipErrorInvalidTexture
 #define cudaErrorNoDevice          hipErrorNoDevice
 #define cudaErrorInsufficientDriver hipErrorInsufficientDriver
+// HIP has no stub driver library; a missing or unusable driver reports this instead.
+#define cudaErrorStubLibrary       hipErrorInsufficientDriver
 #define cudaErrorIllegalAddress    hipErrorIllegalAddress
 #define cudaErrorInvalidConfiguration hipErrorInvalidConfiguration
 #define cudaGetLastError           hipGetLastError
@@ -181,6 +183,8 @@ __host__ inline hipError_t cvcuda_hipDeviceGetAttribute(int *value, hipDeviceAtt
 #define cudaStream_t                       hipStream_t
 #define cudaStreamDefault                  hipStreamDefault
 #define cudaStreamPerThread                hipStreamPerThread
+#define cudaStreamLegacy                   hipStreamLegacy
+#define cudaStreamGetFlags                 hipStreamGetFlags
 #define cudaStreamNonBlocking              hipStreamNonBlocking
 #define cudaStreamSynchronize              hipStreamSynchronize
 #define cudaStreamWaitEvent                hipStreamWaitEvent
