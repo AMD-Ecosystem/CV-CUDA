@@ -408,7 +408,7 @@ If ROCm is not on your ``PATH``, pass ``-DCMAKE_PREFIX_PATH=/opt/rocm`` so CMake
 
 The ROCm build covers the C++ libraries, the Python bindings, and their tests. The Python tests use CuPy, which needs a CuPy build for ROCm.
 
-The release build also packages the bindings into a wheel for the ROCm release it is built with: ``cvcuda-rocm<X.Y>``, version ``<version>+rocm<X.Y>.amd<revision>``, in ``build-rel/python3/repaired_wheels``. The wheel carries CV-CUDA's own libraries but not the ROCm libraries; it requires the ``rocm[libraries]`` Python package of the same ROCm release and loads the libraries from it, or from a system-wide ROCm installation. To build one wheel covering every GPU target of the ROCm Python packages, install ROCm from AMD's package index into the build environment and pass its target list:
+The release build also packages the bindings into a wheel for the ROCm release it is built with: ``cvcuda-rocm<X.Y>``, version ``<version>+rocm<X.Y>.amd<revision>``, in ``build-rel/python3/repaired_wheels``. The wheel carries CV-CUDA's own libraries but not the ROCm libraries; it requires the ``rocm[libraries]`` Python package of the same ROCm release and loads the libraries from it. To build one wheel covering every GPU target of the ROCm Python packages, install ROCm from AMD's package index into the build environment and pass its target list:
 
 .. code-block:: shell
 

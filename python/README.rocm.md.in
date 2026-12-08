@@ -22,12 +22,10 @@ pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[librari
 pip install ./${CVCUDA_WHEEL_FILE_PREFIX}-*.whl
 ```
 
-A system-wide ROCm ${_rocm} installation on the library search path works too.
-
 ## Requirements
 
 - An AMD GPU of one of these targets: ${CMAKE_HIP_ARCHITECTURES}
-- ROCm ${_rocm}
+- The ROCm ${_rocm} Python packages
 - Python 3.10 or later
 - NumPy 1.23.5 or later
 - Linux x86_64
