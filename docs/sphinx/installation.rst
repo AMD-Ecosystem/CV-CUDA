@@ -408,6 +408,24 @@ If ROCm is not on your ``PATH``, pass ``-DCMAKE_PREFIX_PATH=/opt/rocm`` so CMake
 
 The ROCm build covers the C++ libraries, the Python bindings, and their tests. The Python tests use CuPy, which needs a CuPy build for ROCm.
 
+The release build also packages the bindings into a wheel for the ROCm release it is built with: ``cvcuda-rocm<X.Y>``, version ``<version>+rocm<X.Y>.amd<revision>``, in ``build-rel/python3/repaired_wheels``. The wheel carries CV-CUDA's own libraries but not the ROCm libraries; it requires the ``rocm[libraries]`` Python package of the same ROCm release and loads the libraries from it, or from a system-wide ROCm installation. To build one wheel covering every GPU target of the ROCm Python packages, install ROCm from AMD's package index into the build environment and pass its target list:
+
+.. code-block:: shell
+
+    pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel]"
+    rocm-sdk init
+    build.sh release build-rel -DUSE_HIP=1 -DCMAKE_HIP_ARCHITECTURES="$(rocm-sdk targets)" \
+        -DCMAKE_PREFIX_PATH="$(rocm-sdk path --root)" -DPYTHON_VERSIONS="3.10;3.11;3.12;3.13"
+
+As for the CUDA wheels, the wheel step needs ``patchelf``, ``auditwheel`` 6.4 or later, ``build`` and ``wheel`` in the build environment and a ``python3.<minor>`` with nanobind for each entry of ``PYTHON_VERSIONS``; outside the ManyLinux_2_28 Docker environment the wheel's platform tag follows the build host's glibc.
+
+To install the wheel, install the same ROCm release with the device libraries for your GPU's target, then the wheel (for ROCm ``<X>.<Y>`` on an MI300X, ``gfx942``):
+
+.. code-block:: shell
+
+    pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,device-gfx942]==<X>.<Y>.*"
+    pip install ./build-rel/python3/repaired_wheels/cvcuda_rocm<X>_<Y>-*.whl
+
 When ``CMAKE_HIP_ARCHITECTURES`` is left unset the build detects the architecture of the GPU(s) in the build host, and fails if it finds none; set it explicitly to build for another target (for example ``gfx1100`` for RDNA3 desktop cards). No source or CMake edits are needed to retarget. The build outputs the same library and test layout as the CUDA build, and the test suites run unchanged on the AMD GPU.
 
 This support has been validated on the CDNA2 ``gfx90a`` (MI200 series) and RDNA3 ``gfx1100`` architectures on Linux.
