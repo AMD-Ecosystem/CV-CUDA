@@ -188,10 +188,17 @@ popd > /dev/null
 
 echo "Repairing wheel for compliance..."
 
+# Libraries the wheel must not carry; a ROCm build passes its own list.
+AUDITWHEEL_EXCLUDES=()
+IFS=":" read -r -a excluded_libs <<< "${CVCUDA_WHEEL_AUDITWHEEL_EXCLUDES:-libcuda.so.1}"
+for lib in "${excluded_libs[@]}"; do
+    AUDITWHEEL_EXCLUDES+=(--exclude "${lib}")
+done
+
 for whl in "${WHEEL_DIR}"/*.whl; do
     echo "Auditing wheel: ${whl}"
     ${PYTHON_EXECUTABLE} -m auditwheel show "${whl}"
-    ${PYTHON_EXECUTABLE} -m auditwheel repair "${whl}" --plat "${PLATFORM_TAG}" --exclude libcuda.so.1 -w "${REPAIRED_WHEEL_DIR}"
+    ${PYTHON_EXECUTABLE} -m auditwheel repair "${whl}" --plat "${PLATFORM_TAG}" "${AUDITWHEEL_EXCLUDES[@]}" -w "${REPAIRED_WHEEL_DIR}"
     rm "${whl}"
 done
 

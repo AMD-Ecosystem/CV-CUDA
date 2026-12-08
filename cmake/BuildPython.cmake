@@ -152,6 +152,19 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
     set(EXTRA_IMPORTS "
 # Explicitly export private attributes not included in 'import *'.
 from ._cvcuda import _C_API, _test  # noqa: F401")
+    if(USE_HIP)
+        # The ROCm wheel does not carry the ROCm libraries. With ROCm installed from
+        # its Python packages, load them from there before the extension needs them;
+        # with a system-wide ROCm the dynamic linker finds them instead.
+        set(EXTRA_IMPORTS "
+try:
+    import rocm_sdk as _rocm_sdk
+except ImportError:
+    pass
+else:
+    _rocm_sdk.initialize_process(preload_shortnames=[\"amdhip64\", \"rocprofiler-sdk-roctx\", \"hipsolver\"])
+${EXTRA_IMPORTS}")
+    endif()
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/python/__init__.py.in" "${CMAKE_BINARY_DIR}/python3/cvcuda/__init__.py")
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/python/py.typed" "${CMAKE_BINARY_DIR}/python3/cvcuda/py.typed" COPYONLY)
 
@@ -191,6 +204,49 @@ from ._cvcuda import _C_API, _test  # noqa: F401")
 endif()
 
 if(CMAKE_BUILD_TYPE STREQUAL "Release" AND BUILD_PYTHON_WHEEL)
+    if(USE_HIP)
+        # The ROCm wheel is named and versioned after the ROCm release it is built
+        # with (cvcuda-rocm<X.Y>, version <version>+rocm<X.Y>.amd<revision>) and
+        # requires that ROCm minor release at run time. The revision numbers ROCm
+        # packaging releases of the same CV-CUDA version; increase it for each one.
+        set(CVCUDA_ROCM_WHEEL_REVISION 0)
+
+        find_file(CVCUDA_ROCM_VERSION_HEADER rocm-core/rocm_version.h
+            HINTS ${hip_INCLUDE_DIRS} ${ROCM_PATH}/include $ENV{ROCM_PATH}/include /opt/rocm/include)
+        if(NOT CVCUDA_ROCM_VERSION_HEADER)
+            message(FATAL_ERROR "rocm-core/rocm_version.h not found; the ROCm wheel version is taken from it")
+        endif()
+        file(STRINGS "${CVCUDA_ROCM_VERSION_HEADER}" _rocm_major REGEX "^#define ROCM_VERSION_MAJOR[ \t]+[0-9]+")
+        file(STRINGS "${CVCUDA_ROCM_VERSION_HEADER}" _rocm_minor REGEX "^#define ROCM_VERSION_MINOR[ \t]+[0-9]+")
+        string(REGEX REPLACE ".*[ \t]([0-9]+)$" "\\1" _rocm_major "${_rocm_major}")
+        string(REGEX REPLACE ".*[ \t]([0-9]+)$" "\\1" _rocm_minor "${_rocm_minor}")
+        math(EXPR _rocm_next_minor "${_rocm_minor} + 1")
+        set(_rocm "${_rocm_major}.${_rocm_minor}")
+        message(STATUS "ROCm wheel: ROCm ${_rocm} (${CVCUDA_ROCM_VERSION_HEADER})")
+
+        if(NOT DEFINED PYTHON_WHEEL_VERSION_SUFFIX)
+            set(PYTHON_WHEEL_VERSION_SUFFIX "${PROJECT_VERSION_SUFFIX}+rocm${_rocm}.amd${CVCUDA_ROCM_WHEEL_REVISION}")
+        endif()
+        set(CVCUDA_WHEEL_DIST_NAME "cvcuda-rocm${_rocm}")
+        set(CVCUDA_WHEEL_FILE_PREFIX "cvcuda_rocm${_rocm_major}_${_rocm_minor}")
+        set(CVCUDA_WHEEL_LIBS_DIR "${CVCUDA_WHEEL_FILE_PREFIX}.libs")
+        set(CVCUDA_WHEEL_ROCM_REQUIREMENT "rocm[libraries]>=${_rocm},<${_rocm_major}.${_rocm_next_minor}")
+        set(CVCUDA_WHEEL_GPU_CLASSIFIERS "    \"Environment :: GPU\",")
+        set(CVCUDA_WHEEL_DEPENDENCIES "    \"numpy>=1.23.5\",\n    \"${CVCUDA_WHEEL_ROCM_REQUIREMENT}\",")
+        set(CVCUDA_WHEEL_INSTALL_REQUIRES "'numpy>=1.23.5', '${CVCUDA_WHEEL_ROCM_REQUIREMENT}'")
+        set(CVCUDA_WHEEL_README_TEMPLATE "${CMAKE_CURRENT_SOURCE_DIR}/python/README.rocm.md.in")
+        # auditwheel must leave the ROCm libraries to the ROCm installation.
+        set(_build_wheels_env ${CMAKE_COMMAND} -E env
+            "CVCUDA_WHEEL_AUDITWHEEL_EXCLUDES=libamdhip64.so.*:librocprofiler-sdk-roctx.so.*:libhipsolver.so.*")
+    else()
+        set(CVCUDA_WHEEL_DIST_NAME "cvcuda-cu${CUDA_VERSION_MAJOR}")
+        set(CVCUDA_WHEEL_LIBS_DIR "cvcuda_cu${CUDA_VERSION_MAJOR}.libs")
+        set(CVCUDA_WHEEL_GPU_CLASSIFIERS "    \"Environment :: GPU :: NVIDIA CUDA\",\n    \"Environment :: GPU :: NVIDIA CUDA :: ${CUDA_VERSION_MAJOR}\",")
+        set(CVCUDA_WHEEL_DEPENDENCIES "    \"numpy>=1.23.5\",")
+        set(CVCUDA_WHEEL_INSTALL_REQUIRES "'numpy>=1.23.5'")
+        set(CVCUDA_WHEEL_README_TEMPLATE "${CMAKE_CURRENT_SOURCE_DIR}/python/README.md.in")
+    endif()
+
     if(NOT DEFINED PYTHON_WHEEL_VERSION_SUFFIX)
         set(PYTHON_WHEEL_VERSION_SUFFIX "${PROJECT_VERSION_SUFFIX}")
     endif()
@@ -202,7 +258,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release" AND BUILD_PYTHON_WHEEL)
     # Configure Python packaging files
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/python/setup.py.in" "${CMAKE_BINARY_DIR}/python3/setup.py")
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/python/pyproject.toml.in" "${CMAKE_BINARY_DIR}/python3/pyproject.toml")
-    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/python/README.md.in" "${CMAKE_BINARY_DIR}/python3/README.md")
+    configure_file("${CVCUDA_WHEEL_README_TEMPLATE}" "${CMAKE_BINARY_DIR}/python3/README.md")
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/python/MANIFEST.in" "${CMAKE_BINARY_DIR}/python3/MANIFEST.in")
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/LICENSE.md" "${CMAKE_BINARY_DIR}/python3/LICENSE.md" COPYONLY)
 
@@ -245,6 +301,6 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release" AND BUILD_PYTHON_WHEEL)
 
     add_custom_command(
         TARGET wheel
-        COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/python/build_wheels.sh" "${CMAKE_BINARY_DIR}/python3"
+        COMMAND ${_build_wheels_env} "${CMAKE_CURRENT_SOURCE_DIR}/python/build_wheels.sh" "${CMAKE_BINARY_DIR}/python3"
     )
 endif()

@@ -42,7 +42,7 @@ long_desc = readme.read_text(encoding='utf-8') if readme.exists() else '${CMAKE_
 
 # Minimal metadata - detailed classifiers and project URLs are in pyproject.toml only
 setup(
-    name='cvcuda-cu${CUDA_VERSION_MAJOR}',
+    name='${CVCUDA_WHEEL_DIST_NAME}',
     version='${CMAKE_PROJECT_VERSION}${PYTHON_WHEEL_VERSION_SUFFIX}',
     description='${CMAKE_PROJECT_DESCRIPTION}',
     long_description=long_desc,
@@ -64,11 +64,11 @@ setup(
             '*.pyi',
             'py.typed',
         ],
-        'cvcuda_cu${CUDA_VERSION_MAJOR}.libs': ['*.*'],
+        '${CVCUDA_WHEEL_LIBS_DIR}': ['*.*'],
     },
     include_package_data=True,
     python_requires='>=3.10, <3.15',
-    install_requires=['numpy>=1.23.5'],
+    install_requires=[${CVCUDA_WHEEL_INSTALL_REQUIRES}],
     cmdclass={'build_ext': NoBuildExtension},
     ext_modules=[Extension(name='_unused', sources=[])],
     # Classifiers, project URLs, and other metadata in pyproject.toml

@@ -1,0 +1,43 @@
+[//]: # "SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved."
+[//]: # "SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc. All rights reserved."
+[//]: # "SPDX-License-Identifier: Apache-2.0"
+
+# CV-CUDA Python Package for AMD GPUs (ROCm)
+
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+[![ROCm](https://img.shields.io/badge/ROCm-${_rocm}-red.svg)](https://rocm.docs.amd.com)
+![Platform](https://img.shields.io/badge/Platform-Linux%20x86__64-blue)
+
+CV-CUDA is an open-source library of GPU-accelerated computer vision algorithms designed for speed and scalability.
+This package is CV-CUDA ${CMAKE_PROJECT_VERSION} built with HIP for AMD GPUs, against ROCm ${_rocm}.
+
+For more information on available operators, API documentation, and getting started guides, refer to the [online documentation][CV-CUDA Documentation].
+
+## Installation
+
+The package uses the ROCm libraries from the ROCm ${_rocm} Python packages, which AMD publishes on its own package index. Install ROCm first, including the device libraries for your GPU's target (`device-gfx942` for an MI300X, for example), then this package from its wheel file:
+
+```bash
+pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,device-gfx942]==${_rocm}.*"
+pip install ./${CVCUDA_WHEEL_FILE_PREFIX}-*.whl
+```
+
+A system-wide ROCm ${_rocm} installation on the library search path works too.
+
+## Requirements
+
+- An AMD GPU of one of these targets: ${CMAKE_HIP_ARCHITECTURES}
+- ROCm ${_rocm}
+- Python 3.10 or later
+- NumPy 1.23.5 or later
+- Linux x86_64
+
+## License
+
+CV-CUDA is licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+
+---
+
+**Note**: This is version ${CMAKE_PROJECT_VERSION}${PYTHON_WHEEL_VERSION_SUFFIX} for ROCm ${_rocm}.
+
+[CV-CUDA Documentation]: https://cvcuda.github.io
