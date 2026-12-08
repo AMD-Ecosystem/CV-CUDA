@@ -415,7 +415,7 @@ The release build also packages the bindings into a wheel for the ROCm release i
     pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel]"
     rocm-sdk init
     build.sh release build-rel -DUSE_HIP=1 -DCMAKE_HIP_ARCHITECTURES="$(rocm-sdk targets)" \
-        -DCMAKE_PREFIX_PATH="$(rocm-sdk path --root)" -DPYTHON_VERSIONS="3.10;3.11;3.12;3.13"
+        -DCMAKE_PREFIX_PATH="$(rocm-sdk path --root)" -DPYTHON_VERSIONS="3.10;3.11;3.12;3.13;3.14;3.14t"
 
 As for the CUDA wheels, the wheel step needs ``patchelf``, ``auditwheel`` 6.4 or later, ``build`` and ``wheel`` in the build environment and a ``python3.<minor>`` with nanobind for each entry of ``PYTHON_VERSIONS``; outside the ManyLinux_2_28 Docker environment the wheel's platform tag follows the build host's glibc.
 
