@@ -140,6 +140,7 @@ __host__ inline hipError_t cvcuda_hipDeviceGetAttribute(int *value, hipDeviceAtt
 #define cudaFreeHost               hipHostFree
 #define cudaHostFree               hipHostFree
 #define cudaHostAllocMapped        hipHostMallocMapped
+#define cudaHostAllocPortable      hipHostMallocPortable
 #define cudaHostAllocWriteCombined hipHostMallocWriteCombined
 #define cudaMemset                 hipMemset
 #define cudaMemsetAsync            hipMemsetAsync
