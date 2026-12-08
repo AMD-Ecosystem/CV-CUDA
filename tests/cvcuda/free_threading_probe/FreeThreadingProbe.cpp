@@ -4,11 +4,16 @@
  */
 
 #include <cuda_runtime_api.h>
+#if defined(USE_HIP)
+#    include <rocprofiler-sdk/registration.h>
+#    include <rocprofiler-sdk/rocprofiler.h>
+#else
 // cupti.h already pulls in cupti_runtime_cbid.h for the CUPTI_RUNTIME_TRACE_CBID_*
 // values used below. Including that header again directly breaks toolkits that ship
 // an unguarded copy of it, such as JetPack's, where the second inclusion redefines
 // CUpti_runtime_api_trace_cbid_enum.
-#include <cupti.h>
+#    include <cupti.h>
+#endif
 #include <dlfcn.h>
 #include <dlpack/dlpack.h>
 #include <nvcv/Image.h>
@@ -28,6 +33,41 @@
 #include <mutex>
 #include <thread>
 #include <unordered_set>
+
+#if defined(USE_HIP)
+// On ROCm, rocprofiler-sdk callback tracing of the HIP runtime API takes the place of
+// the CUPTI runtime-API subscriber. The observers below read only the API, the callback
+// site and the domain, so those keep their CUPTI spellings here.
+#    define CUPTIAPI
+using CUpti_CallbackDomain = rocprofiler_callback_tracing_kind_t;
+using CUpti_CallbackId     = rocprofiler_tracing_operation_t;
+
+struct CUpti_CallbackData
+{
+    rocprofiler_callback_phase_t callbackSite;
+};
+
+constexpr CUpti_CallbackDomain         CUPTI_CB_DOMAIN_RUNTIME_API = ROCPROFILER_CALLBACK_TRACING_HIP_RUNTIME_API;
+constexpr rocprofiler_callback_phase_t CUPTI_API_ENTER             = ROCPROFILER_CALLBACK_PHASE_ENTER;
+constexpr rocprofiler_callback_phase_t CUPTI_API_EXIT              = ROCPROFILER_CALLBACK_PHASE_EXIT;
+
+constexpr CUpti_CallbackId CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2D_v3020 = ROCPROFILER_HIP_RUNTIME_API_ID_hipMemcpy2D;
+constexpr CUpti_CallbackId CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2D_ptds_v7000
+    = ROCPROFILER_HIP_RUNTIME_API_ID_hipMemcpy2D_spt;
+constexpr CUpti_CallbackId CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2DAsync_v3020
+    = ROCPROFILER_HIP_RUNTIME_API_ID_hipMemcpy2DAsync;
+constexpr CUpti_CallbackId CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2DAsync_ptsz_v7000
+    = ROCPROFILER_HIP_RUNTIME_API_ID_hipMemcpy2DAsync_spt;
+constexpr CUpti_CallbackId CUPTI_RUNTIME_TRACE_CBID_cudaStreamSynchronize_v3020
+    = ROCPROFILER_HIP_RUNTIME_API_ID_hipStreamSynchronize;
+constexpr CUpti_CallbackId CUPTI_RUNTIME_TRACE_CBID_cudaStreamSynchronize_ptsz_v7000
+    = ROCPROFILER_HIP_RUNTIME_API_ID_hipStreamSynchronize_spt;
+constexpr CUpti_CallbackId CUPTI_RUNTIME_TRACE_CBID_cudaEventRecord_v3020 = ROCPROFILER_HIP_RUNTIME_API_ID_hipEventRecord;
+constexpr CUpti_CallbackId CUPTI_RUNTIME_TRACE_CBID_cudaEventRecord_ptsz_v7000
+    = ROCPROFILER_HIP_RUNTIME_API_ID_hipEventRecord_spt;
+constexpr CUpti_CallbackId CUPTI_RUNTIME_TRACE_CBID_cudaDeviceSynchronize_v3020
+    = ROCPROFILER_HIP_RUNTIME_API_ID_hipDeviceSynchronize;
+#endif
 
 extern "C" int32_t cvcudaFlipSubmit(void *handle, void *stream, void *input, void *output, int32_t flipCode);
 extern "C" int32_t cvcudaFlipVarShapeSubmit(void *handle, void *stream, void *input, void *output, void *flipCode);
@@ -724,6 +764,69 @@ void ObserveImageCpuCopy(CUpti_CallbackDomain domain, CUpti_CallbackId cbid, con
 
 void CUPTIAPI ObserveCudaRuntime(void *, CUpti_CallbackDomain domain, CUpti_CallbackId cbid, const void *callbackData);
 
+#if defined(USE_HIP)
+// The HIP runtime API calls the observers can be enabled for. The tracing service is
+// configured for all of them when rocprofiler-sdk initializes the probe, which it does
+// before the HIP runtime's first call because the probe is preloaded; enabling one
+// here only starts forwarding it to ObserveCudaRuntime, as cuptiEnableCallback does.
+constexpr std::array<rocprofiler_tracing_operation_t, 9> kTracedHipRuntimeApis{
+    CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2D_v3020,
+    CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2D_ptds_v7000,
+    CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2DAsync_v3020,
+    CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2DAsync_ptsz_v7000,
+    CUPTI_RUNTIME_TRACE_CBID_cudaStreamSynchronize_v3020,
+    CUPTI_RUNTIME_TRACE_CBID_cudaStreamSynchronize_ptsz_v7000,
+    CUPTI_RUNTIME_TRACE_CBID_cudaEventRecord_v3020,
+    CUPTI_RUNTIME_TRACE_CBID_cudaEventRecord_ptsz_v7000,
+    CUPTI_RUNTIME_TRACE_CBID_cudaDeviceSynchronize_v3020,
+};
+
+std::atomic<uint32_t> g_enabledHipRuntimeApis{0};
+
+int TracedHipRuntimeApiIndex(rocprofiler_tracing_operation_t operation)
+{
+    for (size_t i = 0; i < kTracedHipRuntimeApis.size(); ++i)
+    {
+        if (kTracedHipRuntimeApis[i] == operation)
+        {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+[[noreturn]] void AbortRocprofilerFailure(const char *operation, rocprofiler_status_t status)
+{
+    const char *description = rocprofiler_get_status_string(status);
+    if (description == nullptr)
+    {
+        description = "unknown rocprofiler-sdk error";
+    }
+    std::fprintf(stderr, "FreeThreadingProbe: %s failed: %s (%d)\n", operation, description, static_cast<int>(status));
+    std::fflush(stderr);
+    std::abort();
+}
+
+void CheckRocprofiler(const char *operation, rocprofiler_status_t status)
+{
+    if (status != ROCPROFILER_STATUS_SUCCESS)
+    {
+        AbortRocprofilerFailure(operation, status);
+    }
+}
+
+void EnableCuptiCallback(CUpti_CallbackId callback)
+{
+    int index = TracedHipRuntimeApiIndex(callback);
+    if (index < 0)
+    {
+        std::fprintf(stderr, "FreeThreadingProbe: HIP runtime API %d is not traced\n", static_cast<int>(callback));
+        std::fflush(stderr);
+        std::abort();
+    }
+    g_enabledHipRuntimeApis.fetch_or(1u << index, std::memory_order_acq_rel);
+}
+#else
 [[noreturn]] void AbortCuptiFailure(const char *operation, CUptiResult status)
 {
     const char *description = nullptr;
@@ -760,6 +863,7 @@ void EnableCuptiCallback(CUpti_CallbackId callback)
         AbortCuptiFailure("cuptiEnableCallback", status);
     }
 }
+#endif
 
 void EnableImageCpuCopyProbe()
 {
@@ -844,12 +948,50 @@ void CUPTIAPI ObserveCudaRuntime(
     ObserveDeviceSynchronize(domain, cbid, data);
 }
 
+#if defined(USE_HIP)
+void ObserveHipRuntime(rocprofiler_callback_tracing_record_t record, rocprofiler_user_data_t *, void *)
+{
+    int index = TracedHipRuntimeApiIndex(record.operation);
+    if (index < 0 || (g_enabledHipRuntimeApis.load(std::memory_order_acquire) & (1u << index)) == 0)
+    {
+        return;
+    }
+    CUpti_CallbackData data{record.phase};
+    ObserveCudaRuntime(nullptr, record.kind, record.operation, &data);
+}
+
+int InitializeHipRuntimeTracing(rocprofiler_client_finalize_t, void *)
+{
+    rocprofiler_context_id_t context{};
+    CheckRocprofiler("rocprofiler_create_context", rocprofiler_create_context(&context));
+    CheckRocprofiler("rocprofiler_configure_callback_tracing_service",
+                     rocprofiler_configure_callback_tracing_service(
+                         context, ROCPROFILER_CALLBACK_TRACING_HIP_RUNTIME_API, kTracedHipRuntimeApis.data(),
+                         kTracedHipRuntimeApis.size(), ObserveHipRuntime, nullptr));
+    CheckRocprofiler("rocprofiler_start_context", rocprofiler_start_context(context));
+    return 0;
+}
+#endif
+
 void CUDART_CB ReachGpuGate(void *)
 {
     ReachEntryGate(g_gpuGate, "GPU callback gate");
 }
 
 } // namespace
+
+#if defined(USE_HIP)
+// rocprofiler-sdk finds this tool entry point in the preloaded probe when the HIP
+// runtime registers with it.
+extern "C" rocprofiler_tool_configure_result_t *rocprofiler_configure(uint32_t, const char *, uint32_t,
+                                                                      rocprofiler_client_id_t *client)
+{
+    client->name = "FreeThreadingProbe";
+    static rocprofiler_tool_configure_result_t result{sizeof(rocprofiler_tool_configure_result_t),
+                                                      InitializeHipRuntimeTracing, nullptr, nullptr};
+    return &result;
+}
+#endif
 
 extern "C" int pthread_mutex_trylock(pthread_mutex_t *mutex)
 {
