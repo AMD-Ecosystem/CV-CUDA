@@ -64,6 +64,11 @@ if(USE_HIP)
     # CUDA/host semantics so float math is reproducible across the two toolchains.
     set(CMAKE_HIP_FLAGS "${CMAKE_HIP_FLAGS} -ffp-contract=on")
 
+    # Compress the per-target code objects embedded in each object file. Built for
+    # every ROCm target, the uncompressed device code of libcvcuda is about 3 GB,
+    # past what x86-64 relocations reach, and the shared library fails to link.
+    set(CMAKE_HIP_FLAGS "${CMAKE_HIP_FLAGS} --offload-compress")
+
     find_package(hip REQUIRED)
     find_package(hipcub REQUIRED)
     find_package(hiprand REQUIRED)
