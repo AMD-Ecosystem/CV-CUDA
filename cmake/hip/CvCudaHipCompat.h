@@ -189,6 +189,7 @@ __host__ inline hipError_t cvcuda_hipDeviceGetAttribute(int *value, hipDeviceAtt
 #define cudaStreamNonBlocking              hipStreamNonBlocking
 #define cudaStreamWaitEvent                hipStreamWaitEvent
 #define cudaStreamDestroy                  hipStreamDestroy
+#define cudaStreamQuery                    hipStreamQuery
 #define cudaStreamGetId                    hipStreamGetId
 #define cudaStreamCreate                   hipStreamCreate
 #define cudaStreamCreateWithFlags          hipStreamCreateWithFlags

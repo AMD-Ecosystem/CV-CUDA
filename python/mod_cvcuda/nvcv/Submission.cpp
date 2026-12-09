@@ -11,6 +11,9 @@
 
 #    include <condition_variable>
 #    include <map>
+#    ifdef USE_HIP
+#        include <deque>
+#    endif
 
 namespace nvcvpy::priv {
 namespace {
@@ -49,6 +52,71 @@ bool SameStream(const SubmissionState::Access &a, const SubmissionState::Access 
     return a.device == b.device && a.stream == b.stream
         && (a.stream != cudaStreamPerThread || (a.owner && b.owner && a.owner->sharesQueueWith(*b.owner)));
 }
+#ifdef USE_HIP
+
+// Creating a HIP stream costs milliseconds, too much for every import. Handoff
+// streams return here when their last owner drops and are reused only once
+// idle, so a reused stream carries no wait into an unrelated allocation.
+class HandoffPool
+{
+public:
+    static SubmissionState::Access Acquire(int device)
+    {
+        static auto *pool = new HandoffPool; // Owners can be dropped during Python teardown.
+
+        std::shared_ptr<StreamHandleOwner> owner;
+        {
+            std::lock_guard lock(pool->m_mutex);
+            auto           &streams = pool->m_free[device];
+            for (auto it = streams.begin(); it != streams.end(); ++it)
+            {
+                if (cudaStreamQuery((*it)->handle()) == cudaSuccess)
+                {
+                    owner = std::move(*it);
+                    streams.erase(it);
+                    break;
+                }
+            }
+        }
+        if (!owner)
+        {
+            cudaStream_t stream;
+            util::CheckThrow(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
+            try
+            {
+                owner = std::make_shared<StreamHandleOwner>(stream, device, true);
+            }
+            catch (...)
+            {
+                util::CheckLog(cudaStreamDestroy(stream));
+                throw;
+            }
+        }
+        auto stream = owner->handle();
+        auto lease  = std::shared_ptr<const StreamHandleOwner>(owner.get(),
+                                                              [pool, device, owner](const StreamHandleOwner *) mutable
+                                                              { pool->release(device, std::move(owner)); });
+        return {stream, device, std::move(lease)};
+    }
+
+private:
+    static constexpr size_t kMaxFreePerDevice = 64;
+
+    void release(int device, std::shared_ptr<StreamHandleOwner> owner) noexcept
+    {
+        // hipStreamDestroy blocks until the stream's work completes, so a
+        // stream beyond the cap is destroyed only if it is already idle.
+        const bool      idle = cudaStreamQuery(owner->handle()) == cudaSuccess;
+        std::lock_guard lock(m_mutex);
+        auto           &streams = m_free[device];
+        if (!idle || streams.size() < kMaxFreePerDevice)
+            streams.push_back(std::move(owner));
+    }
+
+    std::mutex                                                              m_mutex;
+    std::unordered_map<int, std::deque<std::shared_ptr<StreamHandleOwner>>> m_free;
+};
+#endif
 } // namespace
 
 std::shared_ptr<SubmissionState> AllocationSubmissionState(const void *pointer, int device)
@@ -343,19 +411,7 @@ void SubmissionState::seed(cudaStream_t stream, int device)
     if (!next.owner)
     {
         if (!m_handoff || m_handoff->device != device)
-        {
-            cudaStream_t handoff;
-            util::CheckThrow(cudaStreamCreateWithFlags(&handoff, cudaStreamNonBlocking));
-            try
-            {
-                m_handoff = Access{handoff, device, std::make_shared<StreamHandleOwner>(handoff, device, true)};
-            }
-            catch (...)
-            {
-                util::CheckLog(cudaStreamDestroy(handoff));
-                throw;
-            }
-        }
+            m_handoff = HandoffPool::Acquire(device);
         wait(next, *m_handoff);
         next = *m_handoff;
     }
