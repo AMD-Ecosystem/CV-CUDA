@@ -113,6 +113,11 @@ if(USE_HIP)
                 endforeach()
             endif()
             set_target_properties(${_tgt} PROPERTIES HIP_ARCHITECTURES "${CMAKE_HIP_ARCHITECTURES}")
+            # The ROCm library directory is an implicit link directory of the HIP
+            # compiler, so CMake leaves it out of the build RPATH of HIP-linked
+            # targets. Add it so the build tree loads without LD_LIBRARY_PATH; the
+            # install RPATH is unchanged.
+            set_property(TARGET ${_tgt} APPEND PROPERTY BUILD_RPATH "$<TARGET_FILE_DIR:hip::amdhip64>")
         endif()
     endmacro()
 
