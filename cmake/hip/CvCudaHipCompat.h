@@ -187,7 +187,6 @@ __host__ inline hipError_t cvcuda_hipDeviceGetAttribute(int *value, hipDeviceAtt
 #define cudaStreamLegacy                   hipStreamLegacy
 #define cudaStreamGetFlags                 hipStreamGetFlags
 #define cudaStreamNonBlocking              hipStreamNonBlocking
-#define cudaStreamSynchronize              hipStreamSynchronize
 #define cudaStreamWaitEvent                hipStreamWaitEvent
 #define cudaStreamDestroy                  hipStreamDestroy
 #define cudaStreamGetId                    hipStreamGetId
@@ -195,6 +194,44 @@ __host__ inline hipError_t cvcuda_hipDeviceGetAttribute(int *value, hipDeviceAtt
 #define cudaStreamCreateWithFlags          hipStreamCreateWithFlags
 #define cudaStreamCreateWithPriority       hipStreamCreateWithPriority
 #define cudaDeviceGetStreamPriorityRange   hipDeviceGetStreamPriorityRange
+// hipStreamSynchronize holds the stream's lock for its whole host-side wait, so
+// another thread's enqueue to that stream (an event record, a copy, a launch)
+// blocks until the stream drains; cudaStreamSynchronize does not block it. A
+// drain whose completion depends on such a thread then deadlocks. Wait for the
+// work enqueued so far, which is all cudaStreamSynchronize guarantees, through
+// an event recorded on the stream instead. The null and per-thread streams, a
+// stream of another device and a capturing stream keep hipStreamSynchronize.
+#if defined(__cplusplus)
+__host__ inline hipError_t cvcuda_hipStreamSynchronize(hipStream_t stream)
+{
+    int                    streamDevice = -1, currentDevice = -1;
+    hipStreamCaptureStatus capture      = hipStreamCaptureStatusNone;
+    if (stream == nullptr || stream == hipStreamLegacy || stream == hipStreamPerThread
+        || hipStreamGetDevice(stream, &streamDevice) != hipSuccess || hipGetDevice(&currentDevice) != hipSuccess
+        || streamDevice != currentDevice || hipStreamIsCapturing(stream, &capture) != hipSuccess
+        || capture != hipStreamCaptureStatusNone)
+    {
+        return hipStreamSynchronize(stream);
+    }
+    hipEvent_t done;
+    hipError_t err = hipEventCreateWithFlags(&done, hipEventDisableTiming);
+    if (err != hipSuccess)
+    {
+        return err;
+    }
+    err = hipEventRecord(done, stream);
+    if (err == hipSuccess)
+    {
+        err = hipEventSynchronize(done);
+    }
+    hipError_t destroyErr = hipEventDestroy(done);
+    return err != hipSuccess ? err : destroyErr;
+}
+#define cudaStreamSynchronize cvcuda_hipStreamSynchronize
+#else
+#define cudaStreamSynchronize hipStreamSynchronize
+#endif
+
 #define cudaEvent_t                hipEvent_t
 #define cudaEventDefault           hipEventDefault
 #define cudaEventDisableTiming     hipEventDisableTiming

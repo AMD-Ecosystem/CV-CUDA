@@ -67,6 +67,9 @@ constexpr CUpti_CallbackId CUPTI_RUNTIME_TRACE_CBID_cudaEventRecord_ptsz_v7000
     = ROCPROFILER_HIP_RUNTIME_API_ID_hipEventRecord_spt;
 constexpr CUpti_CallbackId CUPTI_RUNTIME_TRACE_CBID_cudaDeviceSynchronize_v3020
     = ROCPROFILER_HIP_RUNTIME_API_ID_hipDeviceSynchronize;
+// The HIP build drains an explicit stream by synchronizing on an event recorded on it
+// (CvCudaHipCompat.h), so a stream drain also enters hipEventSynchronize.
+constexpr CUpti_CallbackId kHipEventSynchronize = ROCPROFILER_HIP_RUNTIME_API_ID_hipEventSynchronize;
 #endif
 
 extern "C" int32_t cvcudaFlipSubmit(void *handle, void *stream, void *input, void *output, int32_t flipCode);
@@ -707,6 +710,9 @@ void ObserveImageCpuCopy(CUpti_CallbackDomain domain, CUpti_CallbackId cbid, con
     bool isAsyncCopy  = IsImageCpuAsyncCopy(cbid);
     bool isStreamSync = cbid == CUPTI_RUNTIME_TRACE_CBID_cudaStreamSynchronize_v3020
                      || cbid == CUPTI_RUNTIME_TRACE_CBID_cudaStreamSynchronize_ptsz_v7000;
+#if defined(USE_HIP)
+    isStreamSync = isStreamSync || cbid == kHipEventSynchronize;
+#endif
     if (domain != CUPTI_CB_DOMAIN_RUNTIME_API || (!isSyncCopy && !isAsyncCopy && !isStreamSync))
     {
         return;
@@ -769,7 +775,7 @@ void CUPTIAPI ObserveCudaRuntime(void *, CUpti_CallbackDomain domain, CUpti_Call
 // configured for all of them when rocprofiler-sdk initializes the probe, which it does
 // before the HIP runtime's first call because the probe is preloaded; enabling one
 // here only starts forwarding it to ObserveCudaRuntime, as cuptiEnableCallback does.
-constexpr std::array<rocprofiler_tracing_operation_t, 9> kTracedHipRuntimeApis{
+constexpr std::array<rocprofiler_tracing_operation_t, 10> kTracedHipRuntimeApis{
     CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2D_v3020,
     CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2D_ptds_v7000,
     CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2DAsync_v3020,
@@ -779,6 +785,7 @@ constexpr std::array<rocprofiler_tracing_operation_t, 9> kTracedHipRuntimeApis{
     CUPTI_RUNTIME_TRACE_CBID_cudaEventRecord_v3020,
     CUPTI_RUNTIME_TRACE_CBID_cudaEventRecord_ptsz_v7000,
     CUPTI_RUNTIME_TRACE_CBID_cudaDeviceSynchronize_v3020,
+    kHipEventSynchronize,
 };
 
 std::atomic<uint32_t> g_enabledHipRuntimeApis{0};
@@ -883,6 +890,9 @@ void EnableImageCpuCopyProbe()
                        {
                            EnableCuptiCallback(callback);
                        }
+#if defined(USE_HIP)
+                       EnableCuptiCallback(kHipEventSynchronize);
+#endif
                    });
 }
 
