@@ -139,7 +139,9 @@ TYPED_TEST(InterpolationVarShapeWrapTest, correct_shift)
 
     srcImageBatch.pushBack(srcImageList.begin(), srcImageList.end());
 
-    std::vector<nvcv::Image> dstImageList;
+    std::vector<nvcv::Image>          dstImageList;
+    // The uploads are asynchronous copies from pageable memory, so each source stays alive until the stream is synced.
+    std::vector<std::vector<uint8_t>> dstVec(batches);
 
     for (int i = 0; i < dstImageBatch.capacity(); ++i)
     {
@@ -151,10 +153,11 @@ TYPED_TEST(InterpolationVarShapeWrapTest, correct_shift)
         int dstRowStride = dstData->plane(0).rowStride;
         int dstHeight    = dstImageList[i].size().h;
 
-        std::vector<uint8_t> dstVec(dstHeight * dstRowStride, 0);
+        dstVec[i].assign(dstHeight * dstRowStride, 0);
 
-        ASSERT_EQ(cudaSuccess, cudaMemcpy2DAsync(dstData->plane(0).basePtr, dstRowStride, dstVec.data(), dstRowStride,
-                                                 dstRowStride, dstHeight, cudaMemcpyHostToDevice, stream));
+        ASSERT_EQ(cudaSuccess,
+                  cudaMemcpy2DAsync(dstData->plane(0).basePtr, dstRowStride, dstVec[i].data(), dstRowStride,
+                                    dstRowStride, dstHeight, cudaMemcpyHostToDevice, stream));
     }
 
     dstImageBatch.pushBack(dstImageList.begin(), dstImageList.end());

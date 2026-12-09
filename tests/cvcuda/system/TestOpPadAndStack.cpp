@@ -227,18 +227,22 @@ static void RunPadAndStackPlanarParity(int srcWidth, int srcHeight, int numBatch
     ASSERT_EQ(cudaSuccess, cudaMemcpyAsync(inLeftData->basePtr(), leftVec.data(), leftVec.size() * sizeof(int),
                                            cudaMemcpyHostToDevice, stream));
 
-    std::vector<nvcv::Image> srcIImgs;
-    std::vector<nvcv::Image> srcPImgs;
+    std::vector<nvcv::Image>    srcIImgs;
+    std::vector<nvcv::Image>    srcPImgs;
+    // The uploads are asynchronous copies from pageable memory, so each source stays alive until the stream is synced.
+    std::vector<std::vector<T>> hostSrc;
+    hostSrc.reserve(2 * numBatches);
     for (int b = 0; b < numBatches; ++b)
     {
-        const int width  = srcWidth - b % 3;
-        const int height = srcHeight - b % 2;
-        auto      hwc    = MakePlanarParityInput<T>(static_cast<size_t>(width) * height * channels, b);
+        const int   width  = srcWidth - b % 3;
+        const int   height = srcHeight - b % 2;
+        const auto &hwc
+            = hostSrc.emplace_back(MakePlanarParityInput<T>(static_cast<size_t>(width) * height * channels, b));
         srcIImgs.emplace_back(nvcv::Size2D{width, height}, interleavedFormat);
         srcPImgs.emplace_back(nvcv::Size2D{width, height}, planarFormat);
         UploadImage(srcIImgs.back(), hwc, width, height, channels, stream);
-        UploadImage(srcPImgs.back(), InterleavedToPlanar(hwc, width, height, channels), width, height, channels,
-                    stream);
+        UploadImage(srcPImgs.back(), hostSrc.emplace_back(InterleavedToPlanar(hwc, width, height, channels)), width,
+                    height, channels, stream);
     }
 
     nvcv::ImageBatchVarShape srcI(numBatches);
@@ -775,6 +779,9 @@ TEST_P(OpPadAndStackF16, correct_output)
 
     std::vector<nvcv::Image>           srcImgVec;
     std::vector<std::vector<uint16_t>> batchSrcBits;
+    // The uploads are asynchronous copies from pageable memory, so each source stays alive until the stream is synced.
+    std::vector<std::vector<uint8_t>>  srcHalfVec;
+    srcHalfVec.reserve(numBatches);
 
     for (int b = 0; b < numBatches; ++b)
     {
@@ -782,7 +789,7 @@ TEST_P(OpPadAndStackF16, correct_output)
 
         std::vector<float> srcFloat(static_cast<size_t>(srcRowElems) * srcHeight);
         std::ranges::generate(srcFloat, [&srcRand, &randEng]() { return srcRand(randEng); });
-        const std::vector<uint8_t> srcHalf = test::FloatToHalfBytes(srcFloat);
+        const std::vector<uint8_t> &srcHalf = srcHalfVec.emplace_back(test::FloatToHalfBytes(srcFloat));
 
         auto imgSrcData = srcImgVec.back().exportData<nvcv::ImageDataStridedCuda>();
         ASSERT_NE(imgSrcData, nvcv::NullOpt);

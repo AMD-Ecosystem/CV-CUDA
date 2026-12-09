@@ -321,6 +321,8 @@ void RunColorTwistVarShapePlanarParity(const int3 &shape, nvcv::ImageFormat inte
     std::vector<nvcv::Image>          imgSrcP;
     std::vector<nvcv::Image>          imgDstP;
     std::vector<std::vector<uint8_t>> srcHwc(shape.z);
+    // The planar uploads are asynchronous copies from pageable memory, so the planes stay alive until the stream syncs.
+    std::vector<std::vector<uint8_t>> srcPlanes(shape.z);
     std::vector<nvcv::Size2D>         sampleSizes(shape.z);
 
     std::uniform_int_distribution randW(ScaledSize(shape.x, 0.5), ScaledSize(shape.x, 1.5));
@@ -349,9 +351,10 @@ void RunColorTwistVarShapePlanarParity(const int3 &shape, nvcv::ImageFormat inte
                   cudaMemcpy2DAsync(srcIData->plane(0).basePtr, srcIData->plane(0).rowStride, srcHwc[z].data(),
                                     rowStride, rowStride, imgShape.h, cudaMemcpyHostToDevice, stream));
 
-        auto      planes = test::planar::DeinterleaveToPlanes(srcHwc[z], imgShape.w, imgShape.h, numChannels, elemSize);
-        auto      srcPData   = imgSrcP[z].exportData<nvcv::ImageDataStridedCuda>();
-        const int planeBytes = imgShape.w * imgShape.h * elemSize;
+        srcPlanes[z] = test::planar::DeinterleaveToPlanes(srcHwc[z], imgShape.w, imgShape.h, numChannels, elemSize);
+        const auto &planes     = srcPlanes[z];
+        auto        srcPData   = imgSrcP[z].exportData<nvcv::ImageDataStridedCuda>();
+        const int   planeBytes = imgShape.w * imgShape.h * elemSize;
         ASSERT_NE(srcPData, nvcv::NullOpt);
         ASSERT_EQ(srcPData->numPlanes(), numChannels);
         for (int c = 0; c < numChannels; ++c)
