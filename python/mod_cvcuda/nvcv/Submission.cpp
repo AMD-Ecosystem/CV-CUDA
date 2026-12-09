@@ -336,6 +336,30 @@ void SubmissionState::seed(cudaStream_t stream, int device)
     // The snapshot must include the waits just merged into this thread's stream.
     if (next.owner)
         util::CheckThrow(next.owner->capturePerThreadCompletion());
+#ifdef USE_HIP
+    // HIP frees a stream when it is destroyed, and the producer may destroy the
+    // handle it advertised right after the import. Capture its completion now
+    // on a stream this state owns, while the producer stream is still alive.
+    if (!next.owner)
+    {
+        if (!m_handoff || m_handoff->device != device)
+        {
+            cudaStream_t handoff;
+            util::CheckThrow(cudaStreamCreateWithFlags(&handoff, cudaStreamNonBlocking));
+            try
+            {
+                m_handoff = Access{handoff, device, std::make_shared<StreamHandleOwner>(handoff, device, true)};
+            }
+            catch (...)
+            {
+                util::CheckLog(cudaStreamDestroy(handoff));
+                throw;
+            }
+        }
+        wait(next, *m_handoff);
+        next = *m_handoff;
+    }
+#endif
     previous = std::move(m_writer);
     readers.swap(m_readers);
     m_lastReader.store(nullptr, std::memory_order_relaxed);
