@@ -31,6 +31,7 @@
 #include <nvcv/Tensor.hpp>
 #include <nvcv/TensorDataAccess.hpp>
 
+#include <cmath>
 #include <random>
 
 namespace test = nvcv::test;
@@ -328,6 +329,28 @@ void GammaContrastVarShapeCpuOpWrapper(std::vector<uint8_t> &hDst, int dstRowStr
     }
 }
 
+// The op evaluates pow in float with __powf, which is not correctly rounded, so where the exact result lies within
+// float error of a rounding tie either neighbor is a correct output; everywhere else the gold must match exactly.
+template<typename T>
+void ExpectGammaVarShapeIntegerOutput(const std::vector<uint8_t> &testBytes, const std::vector<uint8_t> &goldBytes,
+                                      const std::vector<uint8_t> &srcBytes, int channels,
+                                      const std::vector<float> &gamma, int imageIndex, bool perChannel)
+{
+    ASSERT_EQ(testBytes.size(), goldBytes.size());
+    ASSERT_EQ(testBytes.size(), srcBytes.size());
+    const T *test = reinterpret_cast<const T *>(testBytes.data());
+    const T *gold = reinterpret_cast<const T *>(goldBytes.data());
+    const T *src  = reinterpret_cast<const T *>(srcBytes.data());
+    for (std::size_t idx = 0; idx < testBytes.size() / sizeof(T); ++idx)
+    {
+        const float  g     = perChannel ? gamma[imageIndex * channels + idx % channels] : gamma[imageIndex];
+        const double exact = std::pow(static_cast<double>((src[idx] + 0.0f) / 255.0f), static_cast<double>(g)) * 255.0;
+        const bool   nearTie = std::abs(exact - std::floor(exact) - 0.5) <= exact * 0x1p-20;
+        EXPECT_NEAR(static_cast<int>(test[idx]), static_cast<int>(gold[idx]), nearTie ? 1 : 0)
+            << "At index " << idx << ", exact " << exact;
+    }
+}
+
 } // namespace
 
 // clang-format off
@@ -556,9 +579,15 @@ TEST_P(OpGammaContrast, varshape_correct_output)
 
         printVec(testVec, srcHeight, dstRowStride, format.numChannels(), "operator output");
 
-        if (!isFloatTest)
+        if (nvcvDataType == NVCV_DATA_TYPE_U16)
         {
-            EXPECT_EQ(testVec, goldVec);
+            ExpectGammaVarShapeIntegerOutput<uint16_t>(testVec, goldVec, srcVec[i], format.numChannels(), gammaVec, i,
+                                                       perChannel);
+        }
+        else if (!isFloatTest)
+        {
+            ExpectGammaVarShapeIntegerOutput<uint8_t>(testVec, goldVec, srcVec[i], format.numChannels(), gammaVec, i,
+                                                      perChannel);
         }
         else
         {
