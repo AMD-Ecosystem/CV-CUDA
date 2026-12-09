@@ -93,9 +93,9 @@ public:
             }
         }
         auto stream = owner->handle();
-        auto lease  = std::shared_ptr<const StreamHandleOwner>(owner.get(),
-                                                              [pool, device, owner](const StreamHandleOwner *) mutable
-                                                              { pool->release(device, std::move(owner)); });
+        auto lease
+            = std::shared_ptr<const StreamHandleOwner>(owner.get(), [device, owner](const StreamHandleOwner *) mutable
+                                                       { pool->release(device, std::move(owner)); });
         return {stream, device, std::move(lease)};
     }
 
