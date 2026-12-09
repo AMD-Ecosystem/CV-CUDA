@@ -234,7 +234,15 @@ TYPED_TEST(TypeTraitsMakeTypeVectorTest, correct_type_traits)
 {
     using CompoundType = cuda::MakeType<typename TestFixture::BaseType, TestFixture::NumComponents>;
 
-    EXPECT_TRUE((std::is_same_v<typename TestFixture::BaseType, typename cuda::BaseType<CompoundType>>));
+#if defined(__HIP_PLATFORM_AMD__) || defined(USE_HIP)
+    // HIP's char1..char4 hold plain char where CUDA's hold signed char, so a signed char vector's base type is char.
+    using ExpectedBaseType = std::conditional_t<
+        std::is_same_v<typename TestFixture::BaseType, signed char> && TestFixture::NumComponents != 0, char,
+        typename TestFixture::BaseType>;
+#else
+    using ExpectedBaseType = typename TestFixture::BaseType;
+#endif
+    EXPECT_TRUE((std::is_same_v<ExpectedBaseType, typename cuda::BaseType<CompoundType>>));
 
     EXPECT_TRUE(cuda::NumComponents<CompoundType> == TestFixture::NumComponents);
 
